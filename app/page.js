@@ -1,0 +1,526 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+
+const MAX_ZIP_MB = 4;
+
+const DIFFICULTIES = [
+  { value: "debutant", label: "Débutant" },
+  { value: "intermediaire", label: "Intermédiaire" },
+  { value: "expert", label: "Expert" },
+];
+const MODES = [
+  { value: "mixte", label: "Mixte (QCM + ouvertes)" },
+  { value: "qcm", label: "QCM uniquement" },
+  { value: "ouverte", label: "Questions ouvertes" },
+];
+const PROVIDERS = [
+  { value: "auto", label: "Auto (Gemini puis Groq)" },
+  { value: "gemini", label: "Gemini" },
+  { value: "groq", label: "Groq" },
+];
+const COUNTS = [5, 8, 10, 12];
+
+const VERDICT_LABEL = {
+  correct: "Correct",
+  partiel: "Partiellement juste",
+  incorrect: "Incorrect",
+};
+
+const HISTORY_KEY = "codequiz-history";
+
+function formatSize(bytes) {
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} Ko`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} Mo`;
+}
+
+function loadHistory() {
+  try {
+    return JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
+  } catch {
+    return [];
+  }
+}
+
+function saveHistory(entry) {
+  try {
+    const list = [entry, ...loadHistory()].slice(0, 10);
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(list));
+    return list;
+  } catch {
+    return [entry];
+  }
+}
+
+function scoreColor(score) {
+  return score >= 7 ? "var(--good)" : score >= 4 ? "var(--warn)" : "var(--bad)";
+}
+
+export default function Home() {
+  const [stage, setStage] = useState("upload"); // upload | loading | quiz | results
+  const [file, setFile] = useState(null);
+  const [settings, setSettings] = useState({
+    count: 8,
+    difficulty: "intermediaire",
+    mode: "mixte",
+    provider: "auto",
+  });
+  const [error, setError] = useState("");
+  const [quiz, setQuiz] = useState(null);
+  const [index, setIndex] = useState(0);
+  const [results, setResults] = useState([]);
+  const [draft, setDraft] = useState("");
+  const [selected, setSelected] = useState(null);
+  const [checking, setChecking] = useState(false);
+  const [history, setHistory] = useState([]);
+  const [dragOver, setDragOver] = useState(false);
+  const inputRef = useRef(null);
+
+  useEffect(() => {
+    setHistory(loadHistory());
+  }, []);
+
+  const current = quiz?.questions?.[index];
+  const currentResult = results[index];
+
+  function pickFile(f) {
+    setError("");
+    if (!f) return;
+    if (!f.name.toLowerCase().endsWith(".zip")) {
+      setError("Le fichier doit être un .zip.");
+      return;
+    }
+    if (f.size > MAX_ZIP_MB * 1024 * 1024) {
+      setError(`Zip trop gros (${formatSize(f.size)}). Maximum ${MAX_ZIP_MB} Mo : retire node_modules, build, .git avant de zipper.`);
+      return;
+    }
+    setFile(f);
+  }
+
+  async function generate() {
+    if (!file) return;
+    setError("");
+    setStage("loading");
+    try {
+      const fd = new FormData();
+      fd.append("zip", file);
+      fd.append("count", String(settings.count));
+      fd.append("difficulty", settings.difficulty);
+      fd.append("mode", settings.mode);
+      fd.append("provider", settings.provider);
+
+      const res = await fetch("/api/generate", { method: "POST", body: fd });
+      if (res.status === 413) throw new Error(`Zip trop gros pour l'hébergeur (max ~${MAX_ZIP_MB} Mo).`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Erreur ${res.status}`);
+
+      setQuiz(data);
+      setIndex(0);
+      setResults([]);
+      setDraft("");
+      setSelected(null);
+      setStage("quiz");
+    } catch (e) {
+      setError(e.message);
+      setStage("upload");
+    }
+  }
+
+  function storeResult(r) {
+    setResults((prev) => {
+      const next = [...prev];
+      next[index] = r;
+      return next;
+    });
+  }
+
+  async function submit() {
+    if (!current || currentResult || checking) return;
+
+    if (current.type === "qcm") {
+      if (selected === null) return;
+      const ok = selected === current.bonne_reponse;
+      storeResult({
+        score: ok ? 10 : 0,
+        verdict: ok ? "correct" : "incorrect",
+        feedback: current.explication,
+        userAnswer: current.options[selected],
+        goodAnswer: current.options[current.bonne_reponse],
+      });
+      return;
+    }
+
+    if (!draft.trim()) return;
+    setChecking(true);
+    setError("");
+    try {
+      const res = await fetch("/api/evaluate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          question: current.question,
+          fichier: current.fichier,
+          extrait: current.extrait,
+          reponse_attendue: current.reponse_attendue,
+          answer: draft,
+          provider: settings.provider,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Erreur ${res.status}`);
+      storeResult({ ...data, userAnswer: draft });
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  function next() {
+    if (index + 1 >= quiz.questions.length) {
+      const total = quiz.questions.length;
+      const sum = results.reduce((a, r) => a + (r?.score || 0), 0);
+      const pct = Math.round((sum / (total * 10)) * 100);
+      setHistory(
+        saveHistory({
+          date: new Date().toISOString(),
+          project: quiz.projectName,
+          pct,
+          count: total,
+        })
+      );
+      setStage("results");
+      return;
+    }
+    setIndex(index + 1);
+    setDraft("");
+    setSelected(null);
+    setError("");
+  }
+
+  function restart(keepFile) {
+    setStage("upload");
+    setQuiz(null);
+    setResults([]);
+    setIndex(0);
+    setDraft("");
+    setSelected(null);
+    setError("");
+    if (!keepFile) setFile(null);
+  }
+
+  // ---------- Rendu ----------
+
+  function renderUpload() {
+    return (
+      <>
+        {error && <div className="error">{error}</div>}
+        <div className="card">
+          <div
+            className={`drop ${dragOver ? "over" : ""}`}
+            onClick={() => inputRef.current?.click()}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragOver(true);
+            }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragOver(false);
+              pickFile(e.dataTransfer.files?.[0]);
+            }}
+          >
+            <div className="big">📦</div>
+            {file ? (
+              <>
+                <div className="name">{file.name}</div>
+                <div className="hint">{formatSize(file.size)} — clique pour changer</div>
+              </>
+            ) : (
+              <>
+                <div className="name">Glisse ton projet en .zip ici</div>
+                <div className="hint">ou clique pour choisir un fichier (max {MAX_ZIP_MB} Mo, sans node_modules)</div>
+              </>
+            )}
+            <input
+              ref={inputRef}
+              type="file"
+              accept=".zip,application/zip"
+              hidden
+              onChange={(e) => pickFile(e.target.files?.[0])}
+            />
+          </div>
+
+          <div className="grid">
+            <label className="field">
+              Nombre de questions
+              <select
+                value={settings.count}
+                onChange={(e) => setSettings({ ...settings, count: Number(e.target.value) })}
+              >
+                {COUNTS.map((n) => (
+                  <option key={n} value={n}>{n} questions</option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              Difficulté
+              <select
+                value={settings.difficulty}
+                onChange={(e) => setSettings({ ...settings, difficulty: e.target.value })}
+              >
+                {DIFFICULTIES.map((d) => (
+                  <option key={d.value} value={d.value}>{d.label}</option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              Type de questions
+              <select
+                value={settings.mode}
+                onChange={(e) => setSettings({ ...settings, mode: e.target.value })}
+              >
+                {MODES.map((m) => (
+                  <option key={m.value} value={m.value}>{m.label}</option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              IA
+              <select
+                value={settings.provider}
+                onChange={(e) => setSettings({ ...settings, provider: e.target.value })}
+              >
+                {PROVIDERS.map((p) => (
+                  <option key={p.value} value={p.value}>{p.label}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <button className="full" disabled={!file} onClick={generate}>
+            Générer le quiz
+          </button>
+        </div>
+
+        {history.length > 0 && (
+          <div className="card history">
+            <h3>Derniers quiz</h3>
+            {history.slice(0, 5).map((h, i) => (
+              <div className="row" key={i}>
+                <span>{h.project}</span>
+                <span>
+                  {h.pct}% · {h.count} q · {new Date(h.date).toLocaleDateString("fr-FR")}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </>
+    );
+  }
+
+  function renderLoading() {
+    return (
+      <div className="card loading">
+        <div className="spinner" />
+        <p><strong>Analyse de ton code en cours…</strong></p>
+        <p>Lecture du zip, sélection des fichiers, génération des questions. Ça peut prendre 10 à 40 secondes.</p>
+      </div>
+    );
+  }
+
+  function renderQuiz() {
+    const total = quiz.questions.length;
+    const answered = Boolean(currentResult);
+    const isLast = index + 1 >= total;
+
+    return (
+      <div className="card">
+        <div className="progress">
+          <div style={{ width: `${((index + (answered ? 1 : 0)) / total) * 100}%` }} />
+        </div>
+        <div className="meta">
+          <span>Question {index + 1} / {total}</span>
+          <span>{quiz.projectName}</span>
+        </div>
+
+        {index === 0 && quiz.resume && <p className="resume">{quiz.resume}</p>}
+
+        <div className="badges">
+          {current.fichier && (
+            <span className="badge">
+              {current.fichier}
+              {current.ligne ? `:${current.ligne}` : ""}
+            </span>
+          )}
+          <span className={`badge ${current.difficulte}`}>{current.difficulte}</span>
+          <span className="badge">{current.type === "qcm" ? "QCM" : "réponse libre"}</span>
+        </div>
+
+        {current.extrait && (
+          <pre className="code"><code>{current.extrait}</code></pre>
+        )}
+
+        <p className="question">{current.question}</p>
+
+        {error && <div className="error">{error}</div>}
+
+        {current.type === "qcm" ? (
+          <div className="options">
+            {current.options.map((opt, i) => {
+              let cls = "option";
+              if (answered) {
+                if (i === current.bonne_reponse) cls += " right";
+                else if (i === selected) cls += " wrong";
+              } else if (i === selected) {
+                cls += " selected";
+              }
+              return (
+                <button key={i} className={cls} disabled={answered} onClick={() => setSelected(i)}>
+                  {opt}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <textarea
+            value={answered ? currentResult.userAnswer : draft}
+            disabled={answered || checking}
+            placeholder="Explique avec tes mots, comme à l'oral…"
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if ((e.ctrlKey || e.metaKey) && e.key === "Enter") submit();
+            }}
+          />
+        )}
+
+        {answered && (
+          <div className={`feedback ${currentResult.verdict}`}>
+            <div className="head">
+              <span>{VERDICT_LABEL[currentResult.verdict]}</span>
+              <span>{currentResult.score}/10</span>
+            </div>
+            {current.type === "qcm" && currentResult.verdict === "incorrect" && (
+              <p><strong>Bonne réponse :</strong> {currentResult.goodAnswer}</p>
+            )}
+            {currentResult.feedback && <p>{currentResult.feedback}</p>}
+            {current.type === "ouverte" && currentResult.reponse_ideale && (
+              <>
+                <div className="label">Réponse attendue</div>
+                <p>{currentResult.reponse_ideale}</p>
+              </>
+            )}
+          </div>
+        )}
+
+        <div className="actions">
+          {!answered && current.type === "ouverte" && <span className="kbd">Ctrl + Entrée pour valider</span>}
+          {!answered ? (
+            <button
+              disabled={checking || (current.type === "qcm" ? selected === null : !draft.trim())}
+              onClick={submit}
+            >
+              {checking ? "Correction en cours…" : "Valider"}
+            </button>
+          ) : (
+            <button onClick={next}>{isLast ? "Voir mon résultat" : "Question suivante →"}</button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  function renderResults() {
+    const total = quiz.questions.length;
+    const sum = results.reduce((a, r) => a + (r?.score || 0), 0);
+    const pct = Math.round((sum / (total * 10)) * 100);
+    const tone = pct >= 70 ? "good" : pct >= 45 ? "mid" : "low";
+    const verdict =
+      pct >= 85
+        ? "Tu maîtrises vraiment ton code."
+        : pct >= 60
+        ? "Plutôt solide, quelques zones floues à retravailler."
+        : pct >= 40
+        ? "Des trous importants : relis les parties ratées."
+        : "Tu devrais relire ton code en détail avant de le défendre.";
+
+    const byFile = {};
+    quiz.questions.forEach((q, i) => {
+      const key = q.fichier || "(général)";
+      (byFile[key] ||= []).push(results[i]?.score || 0);
+    });
+    const files = Object.entries(byFile)
+      .map(([name, scores]) => ({ name, avg: scores.reduce((a, b) => a + b, 0) / scores.length }))
+      .sort((a, b) => a.avg - b.avg);
+
+    return (
+      <>
+        <div className="card score-ring">
+          <div className={`pct ${tone}`}>{pct}%</div>
+          <div className="verdict">{verdict}</div>
+          <div className="verdict">{sum} / {total * 10} points · {quiz.projectName}</div>
+        </div>
+
+        <div className="card weak">
+          <h3>Compréhension par fichier</h3>
+          {files.map((f) => (
+            <div className="bar-row" key={f.name}>
+              <div className="lab">
+                <span>{f.name}</span>
+                <span>{f.avg.toFixed(1)}/10</span>
+              </div>
+              <div className="bar">
+                <div style={{ width: `${f.avg * 10}%`, background: scoreColor(f.avg) }} />
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="card detail">
+          <h3>Détail des questions</h3>
+          {quiz.questions.map((q, i) => {
+            const r = results[i] || { score: 0, verdict: "incorrect" };
+            return (
+              <details className="q" key={i}>
+                <summary>
+                  <span>{i + 1}. {q.question}</span>
+                  <span className={`score-chip ${r.verdict}`}>{r.score}/10</span>
+                </summary>
+                <div className="body">
+                  {q.fichier && <p><strong>Fichier :</strong> {q.fichier}{q.ligne ? `:${q.ligne}` : ""}</p>}
+                  {q.extrait && <pre className="code"><code>{q.extrait}</code></pre>}
+                  <p><strong>Ta réponse :</strong> {r.userAnswer || "(aucune)"}</p>
+                  {q.type === "qcm" && <p><strong>Bonne réponse :</strong> {r.goodAnswer || q.options[q.bonne_reponse]}</p>}
+                  {r.feedback && <p>{r.feedback}</p>}
+                  {q.type === "ouverte" && r.reponse_ideale && (
+                    <p><strong>Réponse attendue :</strong> {r.reponse_ideale}</p>
+                  )}
+                </div>
+              </details>
+            );
+          })}
+        </div>
+
+        <div className="actions" style={{ justifyContent: "center" }}>
+          <button className="ghost" onClick={() => restart(false)}>Nouveau zip</button>
+          <button onClick={() => restart(true)}>Refaire un quiz sur ce zip</button>
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <main className="wrap">
+      <header className="top">
+        <h1>CodeQuiz</h1>
+        <p>Envoie ton projet, l'IA vérifie que tu comprends vraiment ton code.</p>
+      </header>
+
+      {stage === "upload" && renderUpload()}
+      {stage === "loading" && renderLoading()}
+      {stage === "quiz" && quiz && current && renderQuiz()}
+      {stage === "results" && quiz && renderResults()}
+    </main>
+  );
+}
