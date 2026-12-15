@@ -2,6 +2,10 @@
 
 Tu envoies ton projet en `.zip`, l'IA (Gemini ou Groq) lit le code et te pose des questions techniques (QCM + questions ouvertes) pour vérifier que tu comprends vraiment ce que tu as écrit. Les réponses ouvertes sont corrigées par l'IA avec un score /10 et une explication.
 
+## Spécialité (BTS SIO)
+
+Sur la page d'accueil, le menu **Spécialité** oriente les questions : SLAM (développement), SISR (systèmes et réseaux), tronc commun BTS SIO, ou Général (sans orientation). Les questions sont alors posées comme un jury d'oral de BTS SIO (niveau bac+2, « pourquoi ce choix ? », sécurité, RGPD, déploiement…), et la correction des réponses ouvertes juge aussi la façon de s'exprimer à l'oral. Les textes sont dans `lib/prompts.js` (`SPECIALTY_TEXT`) ; la valeur par défaut est dans `app/page.js` (`specialty: "slam"`).
+
 ## Déployer (GitHub + Vercel, sans environnement local)
 
 1. Crée un repo GitHub et ajoute tous les fichiers de ce dossier (garde l'arborescence : `app/`, `lib/`, etc.).

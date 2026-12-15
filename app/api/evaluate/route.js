@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import { callJSON } from "../../../lib/llm";
-import { EVALUATE_SYSTEM, buildEvaluateUser } from "../../../lib/prompts";
+import { EVALUATE_SYSTEM, SPECIALTY_LABEL, buildEvaluateUser } from "../../../lib/prompts";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
 
 const PROVIDERS = ["auto", "gemini", "groq"];
+const SPECIALTIES = Object.keys(SPECIALTY_LABEL);
 const fail = (message, status = 500) => NextResponse.json({ error: message }, { status });
 
 const str = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
@@ -20,6 +21,7 @@ export async function POST(req) {
     const extrait = str(body.extrait, 4000);
     const reponse_attendue = str(body.reponse_attendue, 2000);
     const provider = PROVIDERS.includes(body.provider) ? body.provider : "auto";
+    const specialty = SPECIALTIES.includes(body.specialty) ? body.specialty : "general";
 
     if (!question) return fail("Question manquante.", 400);
 
@@ -36,7 +38,7 @@ export async function POST(req) {
       system: EVALUATE_SYSTEM,
       provider,
       temperature: 0.2,
-      buildUser: () => buildEvaluateUser({ question, fichier, extrait, reponse_attendue, answer }),
+      buildUser: () => buildEvaluateUser({ question, fichier, extrait, reponse_attendue, answer, specialty }),
     });
 
     const raw = Number(data.score);

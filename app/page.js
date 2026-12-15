@@ -14,6 +14,13 @@ const MODES = [
   { value: "qcm", label: "QCM uniquement" },
   { value: "ouverte", label: "Questions ouvertes" },
 ];
+// La spécialité change le ton et les thèmes des questions (voir lib/prompts.js)
+const SPECIALTIES = [
+  { value: "slam", label: "BTS SIO — SLAM (développement)" },
+  { value: "sisr", label: "BTS SIO — SISR (systèmes et réseaux)" },
+  { value: "sio", label: "BTS SIO — tronc commun" },
+  { value: "general", label: "Général (sans orientation)" },
+];
 const PROVIDERS = [
   { value: "auto", label: "Auto (Gemini puis Groq)" },
   { value: "gemini", label: "Gemini" },
@@ -63,6 +70,7 @@ export default function Home() {
     count: 8,
     difficulty: "intermediaire",
     mode: "mixte",
+    specialty: "slam",
     provider: "auto",
   });
   const [error, setError] = useState("");
@@ -107,6 +115,7 @@ export default function Home() {
       fd.append("count", String(settings.count));
       fd.append("difficulty", settings.difficulty);
       fd.append("mode", settings.mode);
+      fd.append("specialty", settings.specialty);
       fd.append("provider", settings.provider);
 
       const res = await fetch("/api/generate", { method: "POST", body: fd });
@@ -163,6 +172,7 @@ export default function Home() {
           extrait: current.extrait,
           reponse_attendue: current.reponse_attendue,
           answer: draft,
+          specialty: settings.specialty,
           provider: settings.provider,
         }),
       });
@@ -252,6 +262,17 @@ export default function Home() {
           </div>
 
           <div className="grid">
+            <label className="field" style={{ gridColumn: "1 / -1" }}>
+              Spécialité (oriente les questions)
+              <select
+                value={settings.specialty}
+                onChange={(e) => setSettings({ ...settings, specialty: e.target.value })}
+              >
+                {SPECIALTIES.map((s) => (
+                  <option key={s.value} value={s.value}>{s.label}</option>
+                ))}
+              </select>
+            </label>
             <label className="field">
               Nombre de questions
               <select

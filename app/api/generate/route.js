@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 import { extractProject, buildContext, resolveExcerpt, LIMITS, UserError } from "../../../lib/zip";
 import { callJSON, contextBudget } from "../../../lib/llm";
-import { GENERATE_SYSTEM, buildGenerateUser } from "../../../lib/prompts";
+import { GENERATE_SYSTEM, SPECIALTY_LABEL, buildGenerateUser } from "../../../lib/prompts";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
 const DIFFICULTIES = ["debutant", "intermediaire", "expert"];
 const MODES = ["qcm", "ouverte", "mixte"];
+const SPECIALTIES = Object.keys(SPECIALTY_LABEL);
 const PROVIDERS = ["auto", "gemini", "groq"];
 
 const fail = (message, status = 500) => NextResponse.json({ error: message }, { status });
@@ -71,6 +72,7 @@ export async function POST(req) {
     const count = Math.min(15, Math.max(3, parseInt(form.get("count"), 10) || 8));
     const difficulty = DIFFICULTIES.includes(form.get("difficulty")) ? form.get("difficulty") : "intermediaire";
     const mode = MODES.includes(form.get("mode")) ? form.get("mode") : "mixte";
+    const specialty = SPECIALTIES.includes(form.get("specialty")) ? form.get("specialty") : "general";
     const provider = PROVIDERS.includes(form.get("provider")) ? form.get("provider") : "auto";
 
     const project = await extractProject(Buffer.from(await file.arrayBuffer()));
@@ -92,6 +94,7 @@ export async function POST(req) {
           count,
           difficulty,
           mode,
+          specialty,
           tree: project.tree,
           stats: project.stats,
           context: lastContext.text,
