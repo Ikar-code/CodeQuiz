@@ -22,10 +22,27 @@ function shuffleOptions(options, correctIndex) {
   return { options: items.map((o) => o.text), bonne_reponse: items.findIndex((o) => o.correct) };
 }
 
+// Extraits "contexte" (fonction définie ailleurs, etc.) : on les re-extrait aussi depuis les vrais fichiers.
+// Un extrait introuvable, identique au principal ou en double est ignoré.
+function resolveContexte(list, project, main) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const c of list.slice(0, 2)) {
+    if (!c || typeof c !== "object") continue;
+    const r = resolveExcerpt(project, c.fichier, c.extrait);
+    if (!r.extrait) continue;
+    if (r.fichier === main.fichier && r.ligne === main.ligne) continue;
+    if (out.some((o) => o.fichier === r.fichier && o.ligne === r.ligne)) continue;
+    out.push(r);
+  }
+  return out;
+}
+
 function normalizeQuestion(q, project) {
   if (!q || typeof q.question !== "string" || q.question.trim().length < 8) return null;
 
   const { fichier, extrait, ligne } = resolveExcerpt(project, q.fichier, q.extrait);
+  const contexte = resolveContexte(q.contexte, project, { fichier, ligne });
   const difficulte = ["facile", "moyen", "difficile"].includes(q.difficulte) ? q.difficulte : "moyen";
 
   const validQcm =
@@ -42,6 +59,7 @@ function normalizeQuestion(q, project) {
     fichier,
     extrait,
     ligne,
+    contexte,
     question: q.question.trim(),
     explication: String(q.explication || "").trim(),
   };

@@ -19,6 +19,10 @@ export async function POST(req) {
     const answer = str(body.answer, 4000).trim();
     const fichier = str(body.fichier, 300);
     const extrait = str(body.extrait, 4000);
+    const contexte = (Array.isArray(body.contexte) ? body.contexte : [])
+      .slice(0, 2)
+      .map((c) => ({ fichier: str(c?.fichier, 300), extrait: str(c?.extrait, 3000) }))
+      .filter((c) => c.extrait);
     const reponse_attendue = str(body.reponse_attendue, 2000);
     const provider = PROVIDERS.includes(body.provider) ? body.provider : "auto";
     const specialty = SPECIALTIES.includes(body.specialty) ? body.specialty : "general";
@@ -38,7 +42,7 @@ export async function POST(req) {
       system: EVALUATE_SYSTEM,
       provider,
       temperature: 0.2,
-      buildUser: () => buildEvaluateUser({ question, fichier, extrait, reponse_attendue, answer, specialty }),
+      buildUser: () => buildEvaluateUser({ question, fichier, extrait, contexte, reponse_attendue, answer, specialty }),
     });
 
     const raw = Number(data.score);

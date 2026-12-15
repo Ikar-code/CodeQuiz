@@ -63,6 +63,30 @@ function scoreColor(score) {
   return score >= 7 ? "var(--good)" : score >= 4 ? "var(--warn)" : "var(--bad)";
 }
 
+// Affiche l'extrait principal puis le code lié (fonctions définies ailleurs), pour répondre sans chercher dans les fichiers.
+function CodeBlocks({ q }) {
+  const blocks = [];
+  if (q.extrait) blocks.push({ fichier: q.fichier, ligne: q.ligne, extrait: q.extrait, linked: false });
+  (q.contexte || []).forEach((c) => blocks.push({ ...c, linked: true }));
+  const labelled = blocks.some((b) => b.linked);
+
+  return (
+    <>
+      {blocks.map((b, i) => (
+        <div key={i}>
+          {labelled && (
+            <div className="code-label">
+              {b.linked ? "Code lié" : "Code de la question"} · {b.fichier}
+              {b.ligne ? `:${b.ligne}` : ""}
+            </div>
+          )}
+          <pre className="code"><code>{b.extrait}</code></pre>
+        </div>
+      ))}
+    </>
+  );
+}
+
 export default function Home() {
   const [stage, setStage] = useState("upload"); // upload | loading | quiz | results
   const [file, setFile] = useState(null);
@@ -170,6 +194,7 @@ export default function Home() {
           question: current.question,
           fichier: current.fichier,
           extrait: current.extrait,
+          contexte: current.contexte,
           reponse_attendue: current.reponse_attendue,
           answer: draft,
           specialty: settings.specialty,
@@ -379,9 +404,7 @@ export default function Home() {
           <span className="badge">{current.type === "qcm" ? "QCM" : "réponse libre"}</span>
         </div>
 
-        {current.extrait && (
-          <pre className="code"><code>{current.extrait}</code></pre>
-        )}
+        <CodeBlocks q={current} />
 
         <p className="question">{current.question}</p>
 
@@ -510,7 +533,7 @@ export default function Home() {
                 </summary>
                 <div className="body">
                   {q.fichier && <p><strong>Fichier :</strong> {q.fichier}{q.ligne ? `:${q.ligne}` : ""}</p>}
-                  {q.extrait && <pre className="code"><code>{q.extrait}</code></pre>}
+                  <CodeBlocks q={q} />
                   <p><strong>Ta réponse :</strong> {r.userAnswer || "(aucune)"}</p>
                   {q.type === "qcm" && <p><strong>Bonne réponse :</strong> {r.goodAnswer || q.options[q.bonne_reponse]}</p>}
                   {r.feedback && <p>{r.feedback}</p>}
