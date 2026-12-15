@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { callJSON } from "../../../lib/llm";
+import { requireUser } from "../../../lib/auth";
 import { EVALUATE_SYSTEM, SPECIALTY_LABEL, buildEvaluateUser } from "../../../lib/prompts";
 
 export const runtime = "nodejs";
@@ -13,6 +14,9 @@ const str = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
 
 export async function POST(req) {
   try {
+    const auth = await requireUser(req);
+    if (auth.error) return fail(auth.error, 401);
+
     const body = await req.json();
 
     const question = str(body.question, 1500).trim();

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { extractProject, buildContext, resolveExcerpt, LIMITS, UserError } from "../../../lib/zip";
 import { callJSON, contextBudget } from "../../../lib/llm";
+import { requireUser } from "../../../lib/auth";
 import { GENERATE_SYSTEM, SPECIALTY_LABEL, buildGenerateUser } from "../../../lib/prompts";
 
 export const runtime = "nodejs";
@@ -78,6 +79,9 @@ function normalizeQuestion(q, project) {
 
 export async function POST(req) {
   try {
+    const auth = await requireUser(req);
+    if (auth.error) return fail(auth.error, 401);
+
     const form = await req.formData();
     const file = form.get("zip");
 

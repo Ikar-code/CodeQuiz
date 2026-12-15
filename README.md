@@ -15,6 +15,21 @@ Sur la page d'accueil, le menu **Spécialité** oriente les questions : SLAM (d�
    - `GROQ_API_KEY` → https://console.groq.com/keys
 4. Déploie. Si tu ajoutes les deux clés, l'app bascule automatiquement sur l'autre IA en cas d'erreur ou de quota.
 
+## Comptes et historique des scores (Supabase)
+
+Chaque personne crée un compte (e-mail + mot de passe) et retrouve ses propres scores. Les routes `/api` refusent les visiteurs non connectés, ce qui protège tes clés Gemini et Groq. **Sans les variables Supabase ci-dessous, le site marche comme avant, sans compte.**
+
+1. Sur https://supabase.com, crée un projet (ou réutilise le tien).
+2. **SQL Editor → New query** : colle le contenu de `supabase/schema.sql` et clique sur **Run** (crée la table `quiz_sessions` avec une sécurité qui limite chacun à ses propres lignes).
+3. **Authentication → Sign In / Providers → Email** : désactive **Confirm email**, sinon chaque nouveau compte doit cliquer sur un mail de confirmation, et le service d'envoi gratuit de Supabase est très limité. (Si tu le laisses activé, l'inscription marche aussi : la personne confirme son adresse puis se connecte.)
+4. **Project Settings → API** : copie l'**URL** du projet et la clé **anon / publishable**.
+5. Dans Vercel (**Settings → Environment Variables**), ajoute :
+   - `NEXT_PUBLIC_SUPABASE_URL` = l'URL du projet
+   - `NEXT_PUBLIC_SUPABASE_ANON_KEY` = la clé anon / publishable
+6. **Redeploy** : ces deux variables sont intégrées au site au moment du build, elles ne comptent qu'après un nouveau déploiement.
+
+La clé anon peut être publique : c'est la sécurité de la table (RLS) qui protège les données. N'utilise jamais la clé `service_role` dans ce projet.
+
 ## En local (optionnel)
 
 ```bash
@@ -27,7 +42,7 @@ npm run dev
 
 - `POST /api/generate` : reçoit le zip, ignore `node_modules`, `.git`, `build`, binaires, lockfiles et fichiers `.env`, masque les secrets évidents (clés API, mots de passe), sélectionne les fichiers les plus importants dans la limite de contexte du fournisseur, puis demande à l'IA des questions en JSON. Les extraits de code affichés sont re-extraits depuis le vrai fichier (pas d'extrait inventé par l'IA).
 - `POST /api/evaluate` : envoie la question, l'extrait et ta réponse à l'IA, qui renvoie un score, un feedback et la réponse attendue.
-- Rien n'est stocké côté serveur. L'historique des derniers quiz est gardé dans le `localStorage` de ton navigateur.
+- Le zip n'est jamais stocké. Avec Supabase configuré, seuls le score et le détail des réponses sont enregistrés sur le compte de la personne (table `quiz_sessions`) ; sans Supabase, l'historique des derniers quiz reste dans le `localStorage` du navigateur.
 - Le code du zip est seulement lu, jamais exécuté.
 
 ## Limites
