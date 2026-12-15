@@ -153,6 +153,14 @@ pre.code {
 }
 pre.code code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 
+.code-label {
+  margin: 0 0 6px;
+  font-size: .78rem;
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  word-break: break-all;
+}
+
 .question { font-size: 1.12rem; font-weight: 600; margin: 0 0 16px; white-space: pre-wrap; }
 
 .options { display: flex; flex-direction: column; gap: 10px; }
