@@ -248,6 +248,7 @@ function CreateForm({ api, defaultPseudo, onCreated, onBack }) {
     mode: "mixte",
     specialty: "slam",
     provider: "auto",
+    sync: false,
   });
   const [dragOver, setDragOver] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -379,9 +380,20 @@ function CreateForm({ api, defaultPseudo, onCreated, onBack }) {
           </label>
         </div>
 
+        <label className="check">
+          <input type="checkbox" checked={f.sync} onChange={(e) => setF({ ...f, sync: e.target.checked })} />
+          <span>
+            <strong>Tout le monde avance ensemble</strong>
+            <span className="muted small">
+              {" "}— tu lances la partie quand tout le monde est là ; on passe à la question suivante quand tous ont répondu
+              (ou quand le temps est écoulé : les absents ont 0). Personne ne peut rejoindre après le lancement.
+            </span>
+          </span>
+        </label>
+
         <p className="muted small" style={{ marginTop: 14 }}>
           Le classement n'est visible qu'à la fin : quand tu clôtures la partie, quand le temps d'ouverture est écoulé,
-          ou quand le groupe est complet et que tout le monde a terminé. Chacun n'a qu'une seule tentative.
+          ou quand le groupe est complet et que tout le monde a terminé (en mode « ensemble » : à la dernière question). Chacun n'a qu'une seule tentative.
         </p>
 
         <button type="submit" className="full" disabled={!file}>Créer le groupe</button>
@@ -408,11 +420,29 @@ function Room({ api, groupId, flash, onBack, onPlay, onDeleted }) {
     }
   }, [api, groupId]);
 
+  // Plus rapide quand on attend le lancement ou qu'une partie synchronisée est en cours.
+  const pollMs = g?.sync && !g.ended ? (g.launched ? 1500 : 3000) : 8000;
   useEffect(() => {
     load();
-    const t = setInterval(load, 8000);
+    const t = setInterval(load, pollMs);
     return () => clearInterval(t);
-  }, [load]);
+  }, [load, pollMs]);
+
+  async function launch() {
+    setBusy(true);
+    setError("");
+    const r = await api(`/api/groups/${groupId}/launch`, { method: "POST" });
+    setBusy(false);
+    if (!r.ok) setError(r.data.error || `Erreur ${r.status}`);
+    load();
+  }
+
+  async function skip() {
+    if (g.live && g.live.answeredCount < g.live.memberCount && !window.confirm("Passer à la question suivante ? Ceux qui n'ont pas répondu auront 0 à cette question.")) return;
+    const r = await api(`/api/groups/${groupId}/skip`, { method: "POST" });
+    if (!r.ok) setError(r.data.error || `Erreur ${r.status}`);
+    load();
+  }
 
   async function start() {
     setBusy(true);
@@ -485,6 +515,10 @@ function Room({ api, groupId, flash, onBack, onPlay, onDeleted }) {
           </div>
         )}
 
+        {g.sync && !g.ended && (
+          <p className="muted small">Mode « tout le monde avance ensemble » : le chef lance la partie, puis on avance question par question.</p>
+        )}
+
         <ul className="members">
           {g.members.map((m) => (
             <li key={m.pseudo}>
@@ -493,12 +527,35 @@ function Room({ api, groupId, flash, onBack, onPlay, onDeleted }) {
                 {m.pseudo}
                 {m.isMe && <span className="muted"> (toi)</span>}
               </span>
-              <span className={`chip ${STATUS_CHIP[m.status]}`}>{STATUS_LABEL[m.status]}</span>
+              {g.sync && !g.ended ? (
+                g.launched ? (
+                  <span className={`chip ${m.answered ? "good" : "warn"}`}>{m.answered ? "A répondu" : "Réfléchit…"}</span>
+                ) : (
+                  <span className="chip info">Dans la salle</span>
+                )
+              ) : (
+                <span className={`chip ${STATUS_CHIP[m.status]}`}>{STATUS_LABEL[m.status]}</span>
+              )}
             </li>
           ))}
         </ul>
 
-        {!g.ended && g.me.status === "not_started" && (
+        {g.sync && !g.ended && !g.launched && (
+          g.isOwner ? (
+            <>
+              <p className="muted small" style={{ marginTop: 16 }}>
+                Partage le code, attends que tout le monde soit dans la salle, puis lance. Après le lancement, plus personne ne peut rejoindre.
+              </p>
+              <button className="full" disabled={busy || g.members.length < 2} onClick={launch}>
+                {g.members.length < 2 ? "Attends au moins un autre joueur" : busy ? "Patiente…" : `Lancer la partie (${g.members.length} joueurs)`}
+              </button>
+            </>
+          ) : (
+            <div className="info" style={{ marginTop: 16, marginBottom: 0 }}>En attente du lancement par le chef… (cette page se met à jour toute seule)</div>
+          )
+        )}
+
+        {!g.sync && !g.ended && g.me.status === "not_started" && (
           <>
             <p className="muted small" style={{ marginTop: 16 }}>
               Une seule tentative. {g.secondsPerQuestion ? "Le chrono de chaque question démarre dès que tu commences et continue même si tu quittes la page. " : ""}
@@ -507,10 +564,10 @@ function Room({ api, groupId, flash, onBack, onPlay, onDeleted }) {
             <button className="full" disabled={busy} onClick={start}>{busy ? "Patiente…" : "Commencer le quiz"}</button>
           </>
         )}
-        {!g.ended && g.me.status === "in_progress" && (
+        {!g.sync && !g.ended && g.me.status === "in_progress" && (
           <button className="full" style={{ marginTop: 16 }} disabled={busy} onClick={start}>{busy ? "Patiente…" : "Reprendre le quiz"}</button>
         )}
-        {!g.ended && g.me.status === "finished" && (
+        {!g.sync && !g.ended && g.me.status === "finished" && (
           <div className="info" style={{ marginTop: 16, marginBottom: 0 }}>
             Tu as terminé ! Le classement et la correction apparaîtront à la fin de la partie : clôture par le chef, fin du temps d'ouverture,
             ou groupe complet dont tout le monde a fini.
@@ -519,11 +576,14 @@ function Room({ api, groupId, flash, onBack, onPlay, onDeleted }) {
 
         {g.isOwner && (
           <div className="row-actions" style={{ marginTop: 16, marginBottom: 0 }}>
+            {g.live && <button className="ghost small" onClick={skip}>Passer à la question suivante</button>}
             {!g.ended && <button className="ghost small" onClick={closeGame}>Clôturer la partie maintenant</button>}
             <button className="ghost small danger" onClick={deleteGroup}>Supprimer le groupe</button>
           </div>
         )}
       </div>
+
+      {g.live && <SyncPlay key={g.live.index} api={api} groupId={groupId} live={g.live} onChanged={load} />}
 
       {g.ended && g.ranking && <Ranking ranking={g.ranking} />}
       {g.ended && g.correction && <Correction correction={g.correction} />}
@@ -715,6 +775,125 @@ function Play({ api, groupId, first, onDone, onLeave }) {
           {submitting ? "Envoi…" : q.index + 1 >= q.total ? "Valider et terminer" : "Valider"}
         </button>
       </div>
+    </div>
+  );
+}
+
+// ---------- Jeu synchronisé : tout le monde sur la même question ----------
+
+function SyncPlay({ api, groupId, live, onChanged }) {
+  const question = live.question;
+  const [draft, setDraft] = useState("");
+  const [selected, setSelected] = useState(null);
+  const [submitted, setSubmitted] = useState(live.iAnswered);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [deadline, setDeadline] = useState(() => (live.secondsLeft == null ? null : Date.now() + live.secondsLeft * 1000));
+  const [now, setNow] = useState(Date.now());
+  const busyRef = useRef(false);
+  const autoRef = useRef(false);
+
+  const answered = submitted || live.iAnswered;
+  const remaining = deadline == null ? null : Math.max(0, Math.ceil((deadline - now) / 1000));
+
+  // Resynchronise le chrono avec le serveur seulement si l'écart devient notable (évite les à-coups).
+  useEffect(() => {
+    if (live.secondsLeft == null) return;
+    const target = Date.now() + live.secondsLeft * 1000;
+    setDeadline((cur) => (cur == null || Math.abs(cur - target) > 2000 ? target : cur));
+  }, [live.secondsLeft]);
+
+  useEffect(() => {
+    if (deadline == null) return;
+    const t = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(t);
+  }, [deadline]);
+
+  async function submit() {
+    if (busyRef.current || answered) return;
+    busyRef.current = true;
+    setSubmitting(true);
+    setError("");
+    const body = { index: live.index, ...(question.type === "qcm" ? { choice: selected } : { text: draft }) };
+    const r = await api(`/api/groups/${groupId}/answer`, { method: "POST", json: body });
+    busyRef.current = false;
+    setSubmitting(false);
+    if (r.ok && r.data.accepted) setSubmitted(true);
+    else if (r.ok) setError("Trop tard : le groupe est déjà passé à la suite.");
+    else if (r.status !== 409) setError(r.data.error || `Erreur ${r.status}`);
+    onChanged();
+  }
+
+  // Temps écoulé : on envoie ce qui est saisi (sinon le serveur compte 0 tout seul).
+  useEffect(() => {
+    if (remaining !== 0 || answered || autoRef.current) return;
+    const hasContent = question.type === "qcm" ? selected !== null : draft.trim().length > 0;
+    if (!hasContent) return;
+    autoRef.current = true;
+    submit();
+  }, [remaining]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const urgent = remaining !== null && remaining <= 10;
+  const pct = remaining !== null && live.secondsPerQuestion ? Math.min(100, (remaining / live.secondsPerQuestion) * 100) : 100;
+  const canSubmit = question.type === "qcm" ? selected !== null : draft.trim().length > 0;
+
+  return (
+    <div className="card" style={{ marginTop: 12 }}>
+      <div className="progress"><div style={{ width: `${(live.index / live.total) * 100}%` }} /></div>
+      <div className="meta">
+        <span>Question {live.index + 1} / {live.total}</span>
+        <span>{live.answeredCount}/{live.memberCount} ont répondu</span>
+      </div>
+
+      {remaining !== null && (
+        <div className={`timer ${urgent ? "urgent" : ""}`}>
+          <div className="timer-top"><span>Temps restant</span><strong>{fmtClock(remaining)}</strong></div>
+          <div className="timer-bar"><div style={{ width: `${pct}%` }} /></div>
+        </div>
+      )}
+
+      <div className="badges">
+        {question.fichier && <span className="badge">{question.fichier}{question.ligne ? `:${question.ligne}` : ""}</span>}
+        <span className={`badge ${question.difficulte}`}>{question.difficulte}</span>
+        <span className="badge">{question.type === "qcm" ? "QCM" : "réponse libre"}</span>
+      </div>
+
+      <CodeBlocks q={question} />
+      <p className="question">{question.question}</p>
+
+      {error && <div className="error">{error}</div>}
+
+      {answered ? (
+        <div className="info" style={{ marginBottom: 0 }}>
+          Réponse envoyée ✔ En attente des autres ({live.answeredCount}/{live.memberCount})… la question suivante arrive toute seule.
+        </div>
+      ) : (
+        <>
+          {question.type === "qcm" ? (
+            <div className="options">
+              {question.options.map((opt, i) => (
+                <button key={i} className={`option ${i === selected ? "selected" : ""}`} disabled={submitting} onClick={() => setSelected(i)}>
+                  {opt}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <textarea
+              value={draft}
+              disabled={submitting}
+              placeholder="Explique avec tes mots, comme à l'oral…"
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && canSubmit) submit();
+              }}
+            />
+          )}
+          <div className="actions">
+            {question.type !== "qcm" && <span className="kbd">Ctrl + Entrée pour valider</span>}
+            <button disabled={submitting || !canSubmit} onClick={submit}>{submitting ? "Envoi…" : "Valider"}</button>
+          </div>
+        </>
+      )}
     </div>
   );
 }

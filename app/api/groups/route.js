@@ -22,6 +22,7 @@ export const POST = apiRoute(async ({ req, user }) => {
   const secondsRaw = parseInt(form.get("seconds"), 10);
   const seconds = !Number.isFinite(secondsRaw) || secondsRaw <= 0 ? null : Math.min(900, Math.max(10, secondsRaw));
   const hours = intInRange(form.get("hours"), 1, 168, 24);
+  const sync = String(form.get("sync")) === "true"; // tout le monde avance ensemble
 
   // Protège tes quotas d'IA : un nombre limité de groupes créés par personne et par jour.
   const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
@@ -46,6 +47,8 @@ export const POST = apiRoute(async ({ req, user }) => {
     seconds_per_question: seconds,
     closes_at: new Date(Date.now() + hours * 3600 * 1000).toISOString(),
     questions: quiz.questions,
+    sync,
+    sync_index: 0,
   };
 
   // Le code est tiré au hasard : on réessaie si par malchance il existe déjà.

@@ -11,6 +11,7 @@ export const POST = apiRoute(async ({ user, params }) => {
   const { group, members } = await loadGroup(params.id);
   const me = findMember(members, user.id);
   if (!me) throw new HttpError(403, "Tu ne fais pas partie de ce groupe.");
+  if (group.sync) throw new HttpError(409, "Dans ce groupe, c'est le chef qui lance la partie pour tout le monde.");
 
   if (isEnded(group, members)) throw new HttpError(409, "Cette partie est terminée.", { ended: true });
   if (me.finished_at) throw new HttpError(409, "Tu as déjà terminé ce quiz.", { finished: true });

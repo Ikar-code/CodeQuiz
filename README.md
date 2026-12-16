@@ -33,11 +33,11 @@ La clé anon peut être publique : c'est la sécurité de la table (RLS) qui pro
 
 ## Groupes (classement entre potes)
 
-Dans l'onglet **Groupes**, une personne crée une partie (le chef) : elle choisit le zip et les réglages (nombre max de joueurs de 2 à 30, temps par question ou sans limite, durée d'ouverture de 1 h à 7 jours, difficulté, etc.). Les autres rejoignent avec le code à 6 caractères ou le lien d'invitation, chacun a **une seule tentative** et le **classement + la correction n'apparaissent qu'à la fin** (clôture par le chef, fin du temps d'ouverture, ou groupe complet dont tout le monde a terminé). Le chrono est vérifié par le serveur : recharger la page ne le remet pas à zéro. Limite : 5 groupes créés par personne et par 24 h (pour protéger les quotas IA).
+Dans l'onglet **Groupes**, une personne crée une partie (le chef) : elle choisit le zip et les réglages (nombre max de joueurs de 2 à 30, temps par question ou sans limite, durée d'ouverture de 1 h à 7 jours, difficulté, etc.). Les autres rejoignent avec le code à 6 caractères ou le lien d'invitation, chacun a **une seule tentative** et le **classement + la correction n'apparaissent qu'à la fin** (clôture par le chef, fin du temps d'ouverture, ou groupe complet dont tout le monde a terminé). Option **« Tout le monde avance ensemble »** : le chef lance la partie quand tout le monde est dans la salle, puis on passe à la question suivante quand tous ont répondu (ou quand le temps est écoulé : les absents ont 0 ; le chef peut aussi forcer le passage). Personne ne peut rejoindre après le lancement. Le chrono est vérifié par le serveur : recharger la page ne le remet pas à zéro. Limite : 5 groupes créés par personne et par 24 h (pour protéger les quotas IA).
 
 Mise en place (après la section précédente) :
 
-1. **SQL Editor** : exécute `supabase/groups.sql`.
+1. **SQL Editor** : exécute `supabase/groups.sql` (relançable sans risque, à refaire après chaque mise à jour du fichier).
 2. Dans Vercel, ajoute la variable `SUPABASE_SERVICE_ROLE_KEY` = la clé **Secret** (`sb_secret_…`, Project Settings → API Keys), de type *Sensitive/Secret*, **sans** préfixe `NEXT_PUBLIC_`, puis **Redeploy**.
 
 Les tables de groupes n'ont aucune policy RLS : seul le serveur (avec cette clé) peut les lire, ce qui empêche quiconque de lire les bonnes réponses depuis son navigateur. Sans cette variable, l'onglet Groupes répond « non configuré » et le reste du site marche normalement.

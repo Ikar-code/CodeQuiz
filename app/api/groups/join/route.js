@@ -12,7 +12,7 @@ export const POST = apiRoute(async ({ req, user }) => {
 
   const db = admin();
   const group = must(
-    await db.from("quiz_groups").select("id, max_players, closes_at, closed_at").eq("code", code).maybeSingle()
+    await db.from("quiz_groups").select("id, max_players, closes_at, closed_at, sync, launched_at").eq("code", code).maybeSingle()
   );
   if (!group) throw new HttpError(404, "Aucun groupe avec ce code.");
 
@@ -20,6 +20,7 @@ export const POST = apiRoute(async ({ req, user }) => {
   if (findMember(members, user.id)) return json({ id: group.id }); // déjà dans le groupe
 
   if (isEnded(group, members)) throw new HttpError(409, "Cette partie est terminée.");
+  if (group.launched_at) throw new HttpError(409, "La partie a déjà été lancée par le chef : on ne peut plus rejoindre.");
   if (members.length >= group.max_players) throw new HttpError(409, "Ce groupe est complet.");
   if (pseudo.length < 2) throw new HttpError(400, "Choisis un pseudo (2 caractères minimum).");
 

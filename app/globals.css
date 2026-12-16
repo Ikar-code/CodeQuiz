@@ -281,3 +281,5 @@ input[type="text"].codeinput { letter-spacing: .25em; font-size: 1.3rem; text-al
 .timer.urgent .timer-top strong { color: var(--bad); }
 .timer.urgent .timer-bar > div { background: var(--bad); }
 .codeblock, .codeblocks { margin-bottom: 12px; }
+.check { display: flex; gap: 10px; align-items: flex-start; margin-top: 18px; padding: 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
+.check input { margin-top: 4px; accent-color: var(--accent); }

@@ -45,3 +45,9 @@ alter table public.quiz_groups enable row level security;
 alter table public.quiz_group_members enable row level security;
 revoke all on public.quiz_groups from anon, authenticated;
 revoke all on public.quiz_group_members from anon, authenticated;
+
+-- ---------- Mode « tout le monde avance ensemble » (ajouté ensuite, relançable sans risque) ----------
+alter table public.quiz_groups add column if not exists sync boolean not null default false;
+alter table public.quiz_groups add column if not exists launched_at timestamptz;              -- lancement par le chef
+alter table public.quiz_groups add column if not exists sync_index integer not null default 0; -- question en cours pour tout le groupe
+alter table public.quiz_groups add column if not exists sync_question_started_at timestamptz;

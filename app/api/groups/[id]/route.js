@@ -1,7 +1,9 @@
 import { admin } from "../../../../lib/admin";
 import {
   apiRoute, HttpError, json, loadGroup, findMember, advanceOverdue, saveProgress, isEnded, memberStatus, buildRanking,
+  publicQuestion,
 } from "../../../../lib/groups";
+import { syncAdvance, syncSecondsLeft, answeredIdx } from "../../../../lib/sync";
 
 export const runtime = "nodejs";
 
@@ -12,7 +14,14 @@ export const GET = apiRoute(async ({ user, params }) => {
   if (!me) throw new HttpError(403, "Tu ne fais pas partie de ce groupe.");
 
   // Questions laissées passer sans réponse : comptées 0 (le chrono ne s'arrête pas quand on ferme la page).
-  const adv = advanceOverdue(group, me);
+  if (group.sync) {
+    // Mode synchronisé : c'est le groupe qui avance (tout le monde a répondu, ou temps écoulé).
+    const r = await syncAdvance(group, members);
+    group = r.group;
+    members = r.members;
+    me = findMember(members, user.id);
+  }
+  const adv = group.sync ? { changed: false } : advanceOverdue(group, me);
   if (adv.changed) {
     await saveProgress(group.id, me, adv.member);
     members = members.map((m) => (m.user_id === me.user_id ? adv.member : m));
@@ -20,6 +29,7 @@ export const GET = apiRoute(async ({ user, params }) => {
   }
 
   const ended = isEnded(group, members);
+  const ended0 = ended;
   const state = {
     id: group.id,
     code: group.code,
@@ -34,14 +44,31 @@ export const GET = apiRoute(async ({ user, params }) => {
     totalQuestions: group.questions.length,
     isOwner: group.owner_id === user.id,
     ended,
+    sync: Boolean(group.sync),
+    launched: Boolean(group.launched_at),
     me: { pseudo: me.pseudo, status: memberStatus(me), currentIndex: me.current_index },
     members: members.map((m) => ({
       pseudo: m.pseudo,
       status: memberStatus(m),
+      answered: group.sync && group.launched_at && !ended0 ? answeredIdx(m, group.sync_index) : undefined,
       isOwner: m.user_id === group.owner_id,
       isMe: m.user_id === user.id,
     })),
   };
+
+  if (group.sync && group.launched_at && !ended) {
+    const idx = group.sync_index;
+    state.live = {
+      index: idx,
+      total: group.questions.length,
+      secondsLeft: syncSecondsLeft(group),
+      secondsPerQuestion: group.seconds_per_question,
+      iAnswered: answeredIdx(me, idx),
+      answeredCount: members.filter((m) => answeredIdx(m, idx)).length,
+      memberCount: members.length,
+      question: publicQuestion(group.questions[idx], idx),
+    };
+  }
 
   if (ended) {
     state.ranking = buildRanking(group, members).map(({ userId, ...r }) => ({ ...r, isMe: userId === user.id }));
