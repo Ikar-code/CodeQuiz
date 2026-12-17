@@ -163,7 +163,7 @@ function ItemList({ api, pseudo, onOpen, onAdd, onPseudo }) {
             <span className={`chip ${i.visibility === "public" ? "info" : ""}`}>{i.visibility === "public" ? "Public" : "Privé"}</span>
           </div>
           <div className="sub">
-            {i.questionCount} questions · {labelOf(SPECIALTIES, i.specialty)} · {labelOf(DIFFICULTIES, i.difficulty)} · par {i.isOwner ? "toi" : i.owner} ·{" "}
+            {i.questionCount} questions par partie · {labelOf(SPECIALTIES, i.specialty)} · {labelOf(DIFFICULTIES, i.difficulty)} · par {i.isOwner ? "toi" : i.owner} ·{" "}
             {i.players} joueur{i.players > 1 ? "s" : ""}
             {i.myBest !== null && ` · ton meilleur : ${i.myBest}%`}
           </div>
@@ -180,7 +180,7 @@ function ItemList({ api, pseudo, onOpen, onAdd, onPseudo }) {
 
 function AddForm({ api, onAdded, onBack }) {
   const [file, setFile] = useState(null);
-  const [f, setF] = useState({ title: "", visibility: "private", count: 8, difficulty: "intermediaire", mode: "mixte", specialty: "slam", provider: "auto" });
+  const [f, setF] = useState({ title: "", visibility: "private", stock: 3, count: 8, difficulty: "intermediaire", mode: "mixte", specialty: "slam", provider: "auto" });
   const [dragOver, setDragOver] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -214,7 +214,7 @@ function AddForm({ api, onAdded, onBack }) {
     return (
       <Loading>
         <p><strong>Ajout du projet…</strong></p>
-        <p>Lecture du zip et génération du quiz. Ça peut prendre 10 à 40 secondes.</p>
+        <p>Lecture du zip et génération du quiz et de son stock de questions. Ça peut prendre 20 à 50 secondes.</p>
       </Loading>
     );
   }
@@ -257,6 +257,14 @@ function AddForm({ api, onAdded, onBack }) {
             Nombre de questions
             <select value={f.count} onChange={(e) => setF({ ...f, count: Number(e.target.value) })}>
               {COUNTS.map((n) => <option key={n} value={n}>{n} questions</option>)}
+            </select>
+          </label>
+          <label className="field">
+            Stock de questions
+            <select value={f.stock} onChange={(e) => setF({ ...f, stock: Number(e.target.value) })}>
+              <option value={1}>Aucun (toujours les mêmes questions)</option>
+              <option value={2}>Moyen : {Math.min(30, f.count * 2)} questions en stock</option>
+              <option value={3}>Grand : {Math.min(30, f.count * 3)} questions en stock</option>
             </select>
           </label>
           <label className="field">
@@ -374,7 +382,7 @@ function Detail({ api, id, flash, onBack, onPlay, onCreateGroup, onDeleted }) {
           <span className={`chip ${d.visibility === "public" ? "info" : ""}`}>{d.visibility === "public" ? "Public" : "Privé"}</span>
         </div>
         <p className="muted small">
-          {d.project} · {d.questionCount} questions · {labelOf(SPECIALTIES, d.specialty)} · {labelOf(DIFFICULTIES, d.difficulty)} · par {d.isOwner ? "toi" : d.owner}
+          {d.project} · {d.questionCount} questions par partie{d.bankSize > d.questionCount ? ` (stock de ${d.bankSize})` : ""} · {labelOf(SPECIALTIES, d.specialty)} · {labelOf(DIFFICULTIES, d.difficulty)} · par {d.isOwner ? "toi" : d.owner}
         </p>
         {d.resume && <p className="muted">{d.resume}</p>}
 
@@ -383,7 +391,8 @@ function Detail({ api, id, flash, onBack, onPlay, onCreateGroup, onDeleted }) {
           <button className="ghost" onClick={() => onCreateGroup({ id: d.id, title: d.title })}>Créer un groupe avec ce projet</button>
         </div>
         <p className="muted small" style={{ marginTop: 12 }}>
-          Les bonnes réponses ne sont montrées qu'à la fin de la tentative. Le classement garde le meilleur score de chaque joueur.
+          Les bonnes réponses ne sont montrées qu'à la fin de la tentative. Le classement garde le meilleur score (en %) de chaque joueur.
+          {d.bankSize > d.questionCount && ` À chaque partie, tu reçois en priorité les questions que tu as vues le moins : tu en as vu ${d.seenCount} sur ${d.bankSize}.`}
         </p>
 
         {d.isOwner && (
@@ -397,7 +406,7 @@ function Detail({ api, id, flash, onBack, onPlay, onCreateGroup, onDeleted }) {
       {d.last && (
         <div className="card">
           <h3>Ta dernière tentative : {d.last.pct}%</h3>
-          <p className="muted small">{d.last.score} / {d.questionCount * 10} points</p>
+          <p className="muted small">{d.last.score} / {(d.last.total || d.questionCount) * 10} points</p>
         </div>
       )}
 

@@ -52,6 +52,10 @@ create table if not exists public.quiz_library_scores (
   primary key (library_id, user_id)
 );
 
+-- Stock de questions : questions tirées pour la tentative en cours + combien de fois chaque question a été vue.
+alter table public.quiz_library_runs add column if not exists picked jsonb not null default '[]'::jsonb;
+alter table public.quiz_library_runs add column if not exists seen jsonb not null default '{}'::jsonb;
+
 alter table public.quiz_profiles enable row level security;
 alter table public.quiz_library enable row level security;
 alter table public.quiz_library_runs enable row level security;

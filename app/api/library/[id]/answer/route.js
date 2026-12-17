@@ -1,14 +1,14 @@
 import { admin } from "../../../../../lib/admin";
 import { apiRoute, HttpError, json, must, publicQuestion } from "../../../../../lib/groups";
-import { loadItem, gradeAnswer, recordScore } from "../../../../../lib/library";
+import { loadItem, gradeAnswer, recordScore, runPicked } from "../../../../../lib/library";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
 
-const nextPayload = (item, i) => ({
-  question: publicQuestion(item.questions[i], i),
+const nextPayload = (item, picked, i) => ({
+  question: publicQuestion(item.questions[picked[i]], i),
   index: i,
-  total: item.questions.length,
+  total: picked.length,
   secondsLeft: null,
   secondsPerQuestion: null,
 });
@@ -24,14 +24,15 @@ export const POST = apiRoute(async ({ req, user, params }) => {
   if (!run) throw new HttpError(409, "Commence d'abord le quiz.");
   if (run.finished_at) throw new HttpError(409, "Cette tentative est déjà terminée.", { finished: true });
 
+  const picked = runPicked(item, run);
   const index = Number(body.index);
   if (!Number.isInteger(index) || index !== run.current_index) {
-    return json({ accepted: false, finished: false, next: nextPayload(item, run.current_index) });
+    return json({ accepted: false, finished: false, next: nextPayload(item, picked, run.current_index) });
   }
 
-  const total = item.questions.length;
+  const total = picked.length;
   const timeMs = Math.min(Math.max(0, receivedAt - new Date(run.question_started_at).getTime()), 3600 * 1000);
-  const record = { index, ...(await gradeAnswer(item.questions[index], body, item.specialty, timeMs)) };
+  const record = { index, ...(await gradeAnswer(item.questions[picked[index]], body, item.specialty, timeMs)) };
 
   const answers = [...(run.answers || []), record];
   const done = index + 1 >= total;
@@ -56,5 +57,5 @@ export const POST = apiRoute(async ({ req, user, params }) => {
     await recordScore(item.id, user.id, answers, total);
     return json({ accepted: true, finished: true });
   }
-  return json({ accepted: true, finished: false, next: nextPayload(item, index + 1) });
+  return json({ accepted: true, finished: false, next: nextPayload(item, picked, index + 1) });
 });

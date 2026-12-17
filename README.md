@@ -45,11 +45,11 @@ Les tables de groupes n'ont aucune policy RLS : seul le serveur (avec cette clé
 
 ## Bibliothèque de projets
 
-L'onglet **Bibliothèque** garde des quiz figés (le zip n'est jamais conservé) : chaque projet est **privé** (toi seul) ou **public** (tous les inscrits peuvent le jouer seul ou en faire un groupe, sans re-générer de quiz). Chaque projet public a son **classement** : le meilleur score de chaque joueur, affiché avec un **pseudo public** (jamais l'e-mail). Les bonnes réponses ne sont montrées qu'à la fin d'une tentative. Limite : 5 projets ajoutés par personne et par 24 h.
+L'onglet **Bibliothèque** garde des quiz figés (le zip n'est jamais conservé) : chaque projet est **privé** (toi seul) ou **public** (tous les inscrits peuvent le jouer seul ou en faire un groupe, sans re-générer de quiz). Chaque projet public a son **classement** : le meilleur score de chaque joueur, affiché avec un **pseudo public** (jamais l'e-mail). Les bonnes réponses ne sont montrées qu'à la fin d'une tentative. Chaque projet a un **stock de questions** (jusqu'à 30) : à chaque partie, tu reçois en priorité celles que tu as vues le moins, donc tu fais tout le tour du stock avant de revoir une question. Le classement compare des pourcentages (les tirages diffèrent). Limite : 5 projets ajoutés par personne et par 24 h.
 
 Attention : les extraits de code cités dans les questions d'un projet public sont visibles par les joueurs. Ne publie pas un projet qui contient des mots de passe ou des clés d'API.
 
-Mise en place : exécute `supabase/library.sql` dans le SQL Editor (aucune nouvelle variable Vercel, c'est la même clé Secret que pour les groupes).
+Mise en place : exécute `supabase/library.sql` (à relancer après chaque mise à jour : il ajoute les colonnes manquantes) dans le SQL Editor (aucune nouvelle variable Vercel, c'est la même clé Secret que pour les groupes).
 
 ## En local (optionnel)
 

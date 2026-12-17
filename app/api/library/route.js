@@ -1,5 +1,5 @@
 import { admin } from "../../../lib/admin";
-import { generateQuiz, readZipUpload, readQuizOptions } from "../../../lib/generate";
+import { generateBank, readZipUpload, readQuizOptions } from "../../../lib/generate";
 import { apiRoute, HttpError, json, must } from "../../../lib/groups";
 import { ITEM_COLUMNS, MAX_LIBRARY_PER_DAY, pseudosFor, requireProfile } from "../../../lib/library";
 
@@ -55,10 +55,14 @@ export const POST = apiRoute(async ({ req, user }) => {
     throw new HttpError(429, `Limite atteinte : ${MAX_LIBRARY_PER_DAY} projets ajoutés par jour. Réessaie demain.`);
   }
 
-  const quiz = await generateQuiz({
+  // Stock : on génère plus de questions que ce qu'on en joue à chaque partie (×1, ×2 ou ×3, 30 au maximum).
+  const stock = Math.min(3, Math.max(1, parseInt(form.get("stock"), 10) || 3));
+  const { count: perPlay, ...quizOptions } = options;
+  const quiz = await generateBank({
     buffer: Buffer.from(await file.arrayBuffer()),
     projectName: file.name.replace(/\.zip$/i, ""),
-    ...options,
+    bankCount: perPlay * stock,
+    ...quizOptions,
   });
   const title = String(form.get("title") || "").replace(/\s+/g, " ").trim().slice(0, 80) || quiz.projectName.slice(0, 80);
 
@@ -73,7 +77,7 @@ export const POST = apiRoute(async ({ req, user }) => {
         specialty: options.specialty,
         difficulty: options.difficulty,
         visibility,
-        question_count: quiz.questions.length,
+        question_count: Math.min(perPlay, quiz.questions.length),
         questions: quiz.questions,
       })
       .select("id")
