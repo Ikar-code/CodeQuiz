@@ -1,6 +1,6 @@
 import { admin } from "../../../../lib/admin";
 import { apiRoute, HttpError, json, must, computeScore } from "../../../../lib/groups";
-import { ITEM_COLUMNS, loadItem, pseudosFor, buildLibraryRanking } from "../../../../lib/library";
+import { ITEM_COLUMNS, loadItem, pseudosFor, buildLibraryRanking, runPicked } from "../../../../lib/library";
 
 export const runtime = "nodejs";
 
@@ -14,11 +14,13 @@ export const GET = apiRoute(async ({ user, params }) => {
 
   let last = null;
   if (run?.finished_at) {
-    const { score, pct } = computeScore(run.answers, item.questions.length);
+    const picked = runPicked(item, run);
+    const { score, pct } = computeScore(run.answers, picked.length);
     last = {
       pct,
       score,
-      correction: item.questions.map((q, i) => ({ index: i, ...q, mine: (run.answers || []).find((a) => a.index === i) || null })),
+      total: picked.length,
+      correction: picked.map((bi, i) => ({ index: i, ...item.questions[bi], mine: (run.answers || []).find((a) => a.index === i) || null })),
     };
   }
 
@@ -30,7 +32,9 @@ export const GET = apiRoute(async ({ user, params }) => {
     specialty: item.specialty,
     difficulty: item.difficulty,
     visibility: item.visibility,
-    questionCount: item.question_count,
+    questionCount: Math.min(item.question_count, item.questions.length),
+    bankSize: item.questions.length,
+    seenCount: Object.values(run?.seen || {}).filter((c) => c > 0).length,
     createdAt: item.created_at,
     isOwner: item.owner_id === user.id,
     owner: owners.get(item.owner_id) || "Joueur",

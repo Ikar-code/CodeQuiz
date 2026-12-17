@@ -1,6 +1,6 @@
 import { admin } from "../../../lib/admin";
 import { generateQuiz, readZipUpload, readQuizOptions } from "../../../lib/generate";
-import { loadItem } from "../../../lib/library";
+import { loadItem, drawIndices } from "../../../lib/library";
 import {
   apiRoute, HttpError, json, must, cleanPseudo, intInRange, isEnded, memberStatus, makeCode, MAX_GROUPS_PER_DAY,
 } from "../../../lib/groups";
@@ -35,7 +35,10 @@ export const POST = apiRoute(async ({ req, user }) => {
   }
 
   const quiz = fromLibrary
-    ? { projectName: fromLibrary.project, questions: fromLibrary.questions } // quiz déjà généré : pas d'appel à l'IA
+    ? { // quiz déjà généré : pas d'appel à l'IA ; on tire des questions au hasard dans le stock
+        projectName: fromLibrary.project,
+        questions: drawIndices(fromLibrary.questions.length, fromLibrary.question_count).map((i) => fromLibrary.questions[i]),
+      }
     : await generateQuiz({
         buffer: Buffer.from(await file.arrayBuffer()),
         projectName: file.name.replace(/\.zip$/i, ""),

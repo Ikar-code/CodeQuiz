@@ -1,6 +1,6 @@
 import { admin } from "../../../../../lib/admin";
 import { apiRoute, json, must, publicQuestion } from "../../../../../lib/groups";
-import { loadItem, requireProfile } from "../../../../../lib/library";
+import { loadItem, requireProfile, drawIndices, bumpSeen, runPicked } from "../../../../../lib/library";
 
 export const runtime = "nodejs";
 
@@ -12,22 +12,24 @@ export const POST = apiRoute(async ({ user, params }) => {
 
   let run = must(await db.from("quiz_library_runs").select("*").eq("library_id", item.id).eq("user_id", user.id).maybeSingle());
   if (!run || run.finished_at) {
+    // Nouvelle tentative : on tire les questions que ce joueur a vues le moins, et on garde son historique.
     const now = new Date().toISOString();
-    if (run) must(await db.from("quiz_library_runs").delete().eq("library_id", item.id).eq("user_id", user.id).select("user_id"));
-    run = must(
-      await db
-        .from("quiz_library_runs")
-        .insert({ library_id: item.id, user_id: user.id, started_at: now, question_started_at: now, current_index: 0, answers: [] })
-        .select("*")
-        .single()
-    );
+    const picked = drawIndices(item.questions.length, item.question_count, run?.seen);
+    const fresh = {
+      started_at: now, question_started_at: now, current_index: 0, answers: [], finished_at: null,
+      picked, seen: bumpSeen(run?.seen, picked),
+    };
+    run = run
+      ? must(await db.from("quiz_library_runs").update(fresh).eq("library_id", item.id).eq("user_id", user.id).select("*").single())
+      : must(await db.from("quiz_library_runs").insert({ library_id: item.id, user_id: user.id, ...fresh }).select("*").single());
   }
 
+  const picked = runPicked(item, run);
   const i = run.current_index;
   return json({
-    question: publicQuestion(item.questions[i], i),
+    question: publicQuestion(item.questions[picked[i]], i),
     index: i,
-    total: item.questions.length,
+    total: picked.length,
     secondsLeft: null,
     secondsPerQuestion: null,
   });
