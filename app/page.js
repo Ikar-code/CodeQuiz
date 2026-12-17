@@ -2,32 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "../lib/supabase";
+import CodeBlocks from "./components/CodeBlocks";
+import Groups from "./components/Groups";
+import Library from "./components/Library";
+import { DIFFICULTIES, MODES, SPECIALTIES, PROVIDERS, COUNTS } from "./components/options";
 
 const MAX_ZIP_MB = 4;
-
-const DIFFICULTIES = [
-  { value: "debutant", label: "Débutant" },
-  { value: "intermediaire", label: "Intermédiaire" },
-  { value: "expert", label: "Expert" },
-];
-const MODES = [
-  { value: "mixte", label: "Mixte (QCM + ouvertes)" },
-  { value: "qcm", label: "QCM uniquement" },
-  { value: "ouverte", label: "Questions ouvertes" },
-];
-// La spécialité change le ton et les thèmes des questions (voir lib/prompts.js)
-const SPECIALTIES = [
-  { value: "slam", label: "BTS SIO — SLAM (développement)" },
-  { value: "sisr", label: "BTS SIO — SISR (systèmes et réseaux)" },
-  { value: "sio", label: "BTS SIO — tronc commun" },
-  { value: "general", label: "Général (sans orientation)" },
-];
-const PROVIDERS = [
-  { value: "auto", label: "Auto (Gemini puis Groq)" },
-  { value: "gemini", label: "Gemini" },
-  { value: "groq", label: "Groq" },
-];
-const COUNTS = [5, 8, 10, 12];
 
 const VERDICT_LABEL = {
   correct: "Correct",
@@ -77,30 +57,6 @@ function authErrorText(err) {
   return msg || "Erreur de connexion.";
 }
 
-// Affiche l'extrait principal puis le code lié (fonctions définies ailleurs), pour répondre sans chercher dans les fichiers.
-function CodeBlocks({ q }) {
-  const blocks = [];
-  if (q.extrait) blocks.push({ fichier: q.fichier, ligne: q.ligne, extrait: q.extrait, linked: false });
-  (q.contexte || []).forEach((c) => blocks.push({ ...c, linked: true }));
-  const labelled = blocks.some((b) => b.linked);
-
-  return (
-    <>
-      {blocks.map((b, i) => (
-        <div key={i}>
-          {labelled && (
-            <div className="code-label">
-              {b.linked ? "Code lié" : "Code de la question"} · {b.fichier}
-              {b.ligne ? `:${b.ligne}` : ""}
-            </div>
-          )}
-          <pre className="code"><code>{b.extrait}</code></pre>
-        </div>
-      ))}
-    </>
-  );
-}
-
 export default function Home() {
   const [stage, setStage] = useState("upload"); // upload | loading | quiz | results
   const [file, setFile] = useState(null);
@@ -131,6 +87,9 @@ export default function Home() {
   const [authBusy, setAuthBusy] = useState(false);
   const [authInfo, setAuthInfo] = useState("");
   const [saveMsg, setSaveMsg] = useState(null);
+  const [tab, setTab] = useState("solo"); // solo | groupes
+  const [joinCode, setJoinCode] = useState("");
+  const [groupPreset, setGroupPreset] = useState(null); // projet de la bibliothèque choisi pour un nouveau groupe
 
   useEffect(() => {
     if (!supabase) {
@@ -175,6 +134,20 @@ export default function Home() {
     if (!supabase) return {};
     const { data } = await supabase.auth.getSession();
     return data.session ? { Authorization: `Bearer ${data.session.access_token}` } : {};
+  }
+
+  // Lien d'invitation : /?rejoindre=CODE ouvre directement l'onglet Groupes.
+  useEffect(() => {
+    const code = new URLSearchParams(window.location.search).get("rejoindre");
+    if (code) {
+      setJoinCode(code.toUpperCase().slice(0, 12));
+      setTab("groupes");
+    }
+  }, []);
+
+  function codeUsed() {
+    setJoinCode("");
+    window.history.replaceState(null, "", window.location.pathname);
   }
 
   const current = quiz?.questions?.[index];
@@ -756,7 +729,36 @@ export default function Home() {
         <div className="card loading"><div className="spinner" /></div>
       )}
       {authOn && authReady && !session && renderAuth()}
-      {authReady && (!authOn || session) && (
+      {authOn && authReady && session && (
+        <div className="tabs">
+          <button className={tab === "solo" ? "active" : ""} onClick={() => setTab("solo")}>Solo</button>
+          <button className={tab === "groupes" ? "active" : ""} onClick={() => setTab("groupes")}>Groupes</button>
+          <button className={tab === "biblio" ? "active" : ""} onClick={() => setTab("biblio")}>Bibliothèque</button>
+        </div>
+      )}
+      {authOn && authReady && session && tab === "groupes" && (
+        <Groups
+          getAuthHeaders={getAuthHeaders}
+          onUnauthorized={() => supabase.auth.signOut()}
+          defaultPseudo={(session.user.email || "").split("@")[0].slice(0, 24)}
+          initialCode={joinCode}
+          onCodeUsed={codeUsed}
+          preset={groupPreset}
+          onPresetUsed={() => setGroupPreset(null)}
+        />
+      )}
+      {authOn && authReady && session && tab === "biblio" && (
+        <Library
+          getAuthHeaders={getAuthHeaders}
+          onUnauthorized={() => supabase.auth.signOut()}
+          defaultPseudo={(session.user.email || "").split("@")[0].slice(0, 24)}
+          onCreateGroup={(item) => {
+            setGroupPreset(item);
+            setTab("groupes");
+          }}
+        />
+      )}
+      {authReady && (!authOn || (session && tab === "solo")) && (
         <>
           {stage === "upload" && renderUpload()}
           {stage === "loading" && renderLoading()}
