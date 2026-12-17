@@ -283,3 +283,5 @@ input[type="text"].codeinput { letter-spacing: .25em; font-size: 1.3rem; text-al
 .codeblock, .codeblocks { margin-bottom: 12px; }
 .check { display: flex; gap: 10px; align-items: flex-start; margin-top: 18px; padding: 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
 .check input { margin-top: 4px; accent-color: var(--accent); }
+.active-filter { border-color: var(--accent); color: var(--text); }
+input[type="radio"] { accent-color: var(--accent); }

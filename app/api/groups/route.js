@@ -1,5 +1,6 @@
 import { admin } from "../../../lib/admin";
 import { generateQuiz, readZipUpload, readQuizOptions } from "../../../lib/generate";
+import { loadItem } from "../../../lib/library";
 import {
   apiRoute, HttpError, json, must, cleanPseudo, intInRange, isEnded, memberStatus, makeCode, MAX_GROUPS_PER_DAY,
 } from "../../../lib/groups";
@@ -11,8 +12,10 @@ export const maxDuration = 60;
 export const POST = apiRoute(async ({ req, user }) => {
   const db = admin();
   const form = await req.formData();
-  const file = readZipUpload(form);
-  const options = readQuizOptions(form);
+  const libraryId = String(form.get("library_id") || "");
+  const fromLibrary = libraryId ? await loadItem(libraryId, user.id) : null; // projet public, ou à moi
+  const file = fromLibrary ? null : readZipUpload(form);
+  const options = fromLibrary ? { specialty: fromLibrary.specialty, difficulty: fromLibrary.difficulty } : readQuizOptions(form);
 
   const name = String(form.get("name") || "").replace(/\s+/g, " ").trim().slice(0, 60) || "Mon groupe";
   const pseudo = cleanPseudo(form.get("pseudo"));
@@ -31,11 +34,13 @@ export const POST = apiRoute(async ({ req, user }) => {
     throw new HttpError(429, `Limite atteinte : ${MAX_GROUPS_PER_DAY} groupes créés par jour. Réessaie demain.`);
   }
 
-  const quiz = await generateQuiz({
-    buffer: Buffer.from(await file.arrayBuffer()),
-    projectName: file.name.replace(/\.zip$/i, ""),
-    ...options,
-  });
+  const quiz = fromLibrary
+    ? { projectName: fromLibrary.project, questions: fromLibrary.questions } // quiz déjà généré : pas d'appel à l'IA
+    : await generateQuiz({
+        buffer: Buffer.from(await file.arrayBuffer()),
+        projectName: file.name.replace(/\.zip$/i, ""),
+        ...options,
+      });
 
   const row = {
     owner_id: user.id,

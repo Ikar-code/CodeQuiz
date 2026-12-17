@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { supabase } from "../lib/supabase";
 import CodeBlocks from "./components/CodeBlocks";
 import Groups from "./components/Groups";
+import Library from "./components/Library";
 import { DIFFICULTIES, MODES, SPECIALTIES, PROVIDERS, COUNTS } from "./components/options";
 
 const MAX_ZIP_MB = 4;
@@ -88,6 +89,7 @@ export default function Home() {
   const [saveMsg, setSaveMsg] = useState(null);
   const [tab, setTab] = useState("solo"); // solo | groupes
   const [joinCode, setJoinCode] = useState("");
+  const [groupPreset, setGroupPreset] = useState(null); // projet de la bibliothèque choisi pour un nouveau groupe
 
   useEffect(() => {
     if (!supabase) {
@@ -731,6 +733,7 @@ export default function Home() {
         <div className="tabs">
           <button className={tab === "solo" ? "active" : ""} onClick={() => setTab("solo")}>Solo</button>
           <button className={tab === "groupes" ? "active" : ""} onClick={() => setTab("groupes")}>Groupes</button>
+          <button className={tab === "biblio" ? "active" : ""} onClick={() => setTab("biblio")}>Bibliothèque</button>
         </div>
       )}
       {authOn && authReady && session && tab === "groupes" && (
@@ -740,6 +743,19 @@ export default function Home() {
           defaultPseudo={(session.user.email || "").split("@")[0].slice(0, 24)}
           initialCode={joinCode}
           onCodeUsed={codeUsed}
+          preset={groupPreset}
+          onPresetUsed={() => setGroupPreset(null)}
+        />
+      )}
+      {authOn && authReady && session && tab === "biblio" && (
+        <Library
+          getAuthHeaders={getAuthHeaders}
+          onUnauthorized={() => supabase.auth.signOut()}
+          defaultPseudo={(session.user.email || "").split("@")[0].slice(0, 24)}
+          onCreateGroup={(item) => {
+            setGroupPreset(item);
+            setTab("groupes");
+          }}
         />
       )}
       {authReady && (!authOn || (session && tab === "solo")) && (

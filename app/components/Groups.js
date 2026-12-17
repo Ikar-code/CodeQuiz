@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import CodeBlocks from "./CodeBlocks";
+import useApi from "./useApi";
 import {
   SPECIALTIES, DIFFICULTIES, MODES, PROVIDERS, COUNTS,
   MAX_PLAYER_OPTIONS, TIMER_OPTIONS, DURATION_OPTIONS,
@@ -14,7 +15,7 @@ const MAX_ZIP_MB = 4;
 
 // ---------- Petits utilitaires d'affichage ----------
 
-const fmtDate = (iso) => new Date(iso).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
+export const fmtDate = (iso) => new Date(iso).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
 const fmtClock = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
 const fmtMs = (ms) => fmtClock(Math.round(ms / 1000));
 const medal = (rank) => (rank === 1 ? "🥇" : rank === 2 ? "🥈" : rank === 3 ? "🥉" : rank);
@@ -36,7 +37,7 @@ function formatSize(bytes) {
 const STATUS_LABEL = { not_started: "N'a pas commencé", in_progress: "En cours", finished: "A terminé" };
 const STATUS_CHIP = { not_started: "", in_progress: "warn", finished: "good" };
 
-function Loading({ children }) {
+export function Loading({ children }) {
   return (
     <div className="card loading">
       <div className="spinner" />
@@ -47,33 +48,19 @@ function Loading({ children }) {
 
 // ---------- Composant principal ----------
 
-export default function Groups({ getAuthHeaders, onUnauthorized, defaultPseudo, initialCode, onCodeUsed }) {
-  const [view, setView] = useState(initialCode ? "join" : "list"); // list | join | create | room | play
+export default function Groups({ getAuthHeaders, onUnauthorized, defaultPseudo, initialCode, onCodeUsed, preset, onPresetUsed }) {
+  const [view, setView] = useState(preset ? "create" : initialCode ? "join" : "list"); // list | join | create | room | play
   const [groupId, setGroupId] = useState(null);
   const [playData, setPlayData] = useState(null);
   const [flash, setFlash] = useState("");
 
-  // Toujours la dernière version des fonctions du parent, sans recréer `api` à chaque rendu.
-  const latest = useRef({ getAuthHeaders, onUnauthorized });
-  latest.current = { getAuthHeaders, onUnauthorized };
-
-  const api = useCallback(async (path, { method = "GET", json, form } = {}) => {
-    const headers = { ...(await latest.current.getAuthHeaders()) };
-    if (json) headers["Content-Type"] = "application/json";
-    let res;
-    try {
-      res = await fetch(path, { method, headers, body: form || (json ? JSON.stringify(json) : undefined) });
-    } catch {
-      return { ok: false, status: 0, data: { error: "Connexion impossible. Vérifie ta connexion internet." } };
-    }
-    const data = await res.json().catch(() => ({}));
-    if (res.status === 401) latest.current.onUnauthorized?.();
-    return { ok: res.ok, status: res.status, data };
-  }, []);
+  const api = useApi(getAuthHeaders, onUnauthorized);
 
   useEffect(() => {
     if (initialCode) onCodeUsed?.(); // le lien d'invitation a été lu : on nettoie l'adresse
+    if (preset) onPresetUsed?.();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const [fromLibrary] = useState(preset || null); // projet de la bibliothèque choisi pour ce groupe
 
   function openRoom(id, message = "") {
     setGroupId(id);
@@ -96,7 +83,7 @@ export default function Groups({ getAuthHeaders, onUnauthorized, defaultPseudo, 
         />
       )}
       {view === "create" && (
-        <CreateForm api={api} defaultPseudo={defaultPseudo} onCreated={(id) => openRoom(id)} onBack={() => setView("list")} />
+        <CreateForm api={api} defaultPseudo={defaultPseudo} library={fromLibrary} onCreated={(id) => openRoom(id)} onBack={() => setView("list")} />
       )}
       {view === "room" && (
         <Room
@@ -114,7 +101,7 @@ export default function Groups({ getAuthHeaders, onUnauthorized, defaultPseudo, 
       {view === "play" && (
         <Play
           api={api}
-          groupId={groupId}
+          answerPath={`/api/groups/${groupId}/answer`}
           first={playData}
           onDone={(message) => openRoom(groupId, message || "Quiz terminé ! Ton score restera caché jusqu'à la fin de la partie.")}
           onLeave={() => openRoom(groupId, "Le chrono continue : reprends le quiz dès que possible.")}
@@ -235,7 +222,7 @@ function JoinForm({ api, defaultPseudo, initialCode, onJoined, onBack }) {
 
 // ---------- Créer un groupe ----------
 
-function CreateForm({ api, defaultPseudo, onCreated, onBack }) {
+function CreateForm({ api, defaultPseudo, library, onCreated, onBack }) {
   const [file, setFile] = useState(null);
   const [f, setF] = useState({
     name: "",
@@ -270,11 +257,12 @@ function CreateForm({ api, defaultPseudo, onCreated, onBack }) {
 
   async function submit(e) {
     e.preventDefault();
-    if (!file) return setError("Choisis le .zip du projet.");
+    if (!file && !library) return setError("Choisis le .zip du projet.");
     setBusy(true);
     setError("");
     const fd = new FormData();
-    fd.append("zip", file);
+    if (library) fd.append("library_id", library.id);
+    else fd.append("zip", file);
     Object.entries(f).forEach(([k, v]) => fd.append(k, String(v)));
     const r = await api("/api/groups", { method: "POST", form: fd });
     setBusy(false);
@@ -299,6 +287,9 @@ function CreateForm({ api, defaultPseudo, onCreated, onBack }) {
         <h2 className="auth-title">Créer un groupe</h2>
         {error && <div className="error">{error}</div>}
 
+        {library ? (
+          <div className="info">Projet de la bibliothèque : <strong>{library.title}</strong>. Le quiz existe déjà, il sera joué tel quel par le groupe.</div>
+        ) : (
         <div
           className={`drop ${dragOver ? "over" : ""}`}
           onClick={() => inputRef.current?.click()}
@@ -320,6 +311,7 @@ function CreateForm({ api, defaultPseudo, onCreated, onBack }) {
           )}
           <input ref={inputRef} type="file" accept=".zip,application/zip" hidden onChange={(e) => pickFile(e.target.files?.[0])} />
         </div>
+        )}
 
         <div className="grid">
           <label className="field">
@@ -348,36 +340,40 @@ function CreateForm({ api, defaultPseudo, onCreated, onBack }) {
               {DURATION_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
           </label>
-          <label className="field">
-            Nombre de questions
-            <select value={f.count} onChange={setNum("count")}>
-              {COUNTS.map((n) => <option key={n} value={n}>{n} questions</option>)}
-            </select>
-          </label>
-          <label className="field">
-            Spécialité
-            <select value={f.specialty} onChange={set("specialty")}>
-              {SPECIALTIES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-            </select>
-          </label>
-          <label className="field">
-            Difficulté
-            <select value={f.difficulty} onChange={set("difficulty")}>
-              {DIFFICULTIES.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}
-            </select>
-          </label>
-          <label className="field">
-            Type de questions
-            <select value={f.mode} onChange={set("mode")}>
-              {MODES.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
-            </select>
-          </label>
-          <label className="field">
-            IA
-            <select value={f.provider} onChange={set("provider")}>
-              {PROVIDERS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
-            </select>
-          </label>
+          {!library && (
+            <>
+              <label className="field">
+                Nombre de questions
+                <select value={f.count} onChange={setNum("count")}>
+                  {COUNTS.map((n) => <option key={n} value={n}>{n} questions</option>)}
+                </select>
+              </label>
+              <label className="field">
+                Spécialité
+                <select value={f.specialty} onChange={set("specialty")}>
+                  {SPECIALTIES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+                </select>
+              </label>
+              <label className="field">
+                Difficulté
+                <select value={f.difficulty} onChange={set("difficulty")}>
+                  {DIFFICULTIES.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}
+                </select>
+              </label>
+              <label className="field">
+                Type de questions
+                <select value={f.mode} onChange={set("mode")}>
+                  {MODES.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+                </select>
+              </label>
+              <label className="field">
+                IA
+                <select value={f.provider} onChange={set("provider")}>
+                  {PROVIDERS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+                </select>
+              </label>
+            </>
+          )}
         </div>
 
         <label className="check">
@@ -396,7 +392,7 @@ function CreateForm({ api, defaultPseudo, onCreated, onBack }) {
           ou quand le groupe est complet et que tout le monde a terminé (en mode « ensemble » : à la dernière question). Chacun n'a qu'une seule tentative.
         </p>
 
-        <button type="submit" className="full" disabled={!file}>Créer le groupe</button>
+        <button type="submit" className="full" disabled={!file && !library}>Créer le groupe</button>
       </form>
     </>
   );
@@ -591,10 +587,10 @@ function Room({ api, groupId, flash, onBack, onPlay, onDeleted }) {
   );
 }
 
-function Ranking({ ranking }) {
+export function Ranking({ ranking, title = "Classement final", note = "En cas d'égalité de score, le temps de réponse total le plus court passe devant." }) {
   return (
     <div className="card ranking">
-      <h3>Classement final</h3>
+      <h3>{title}</h3>
       {ranking.map((r) => (
         <div key={`${r.rank}-${r.pseudo}`} className={`rk ${r.isMe ? "me" : ""}`}>
           <span className="pos">{medal(r.rank)}</span>
@@ -607,12 +603,12 @@ function Ranking({ ranking }) {
           <span className="time">{r.answered ? fmtMs(r.timeMs) : "—"}</span>
         </div>
       ))}
-      <p className="muted small" style={{ marginTop: 12 }}>En cas d'égalité de score, le temps de réponse total le plus court passe devant.</p>
+      <p className="muted small" style={{ marginTop: 12 }}>{note}</p>
     </div>
   );
 }
 
-function Correction({ correction }) {
+export function Correction({ correction }) {
   return (
     <div className="card detail">
       <h3>Correction</h3>
@@ -650,7 +646,7 @@ function Correction({ correction }) {
 
 // ---------- Jeu avec chrono ----------
 
-function Play({ api, groupId, first, onDone, onLeave }) {
+export function Play({ api, answerPath, first, onDone, onLeave }) {
   const [q, setQ] = useState(first); // { question, index, total, secondsLeft, secondsPerQuestion }
   const [draft, setDraft] = useState("");
   const [selected, setSelected] = useState(null);
@@ -694,7 +690,7 @@ function Play({ api, groupId, first, onDone, onLeave }) {
     setSubmitting(true);
     setError("");
     const body = { index: q.index, ...(question.type === "qcm" ? { choice: selected } : { text: draft }) };
-    const r = await api(`/api/groups/${groupId}/answer`, { method: "POST", json: body });
+    const r = await api(answerPath, { method: "POST", json: body });
     busyRef.current = false;
     setSubmitting(false);
 
@@ -718,7 +714,7 @@ function Play({ api, groupId, first, onDone, onLeave }) {
       <div className="progress"><div style={{ width: `${(q.index / q.total) * 100}%` }} /></div>
       <div className="meta">
         <span>Question {q.index + 1} / {q.total}</span>
-        <button className="linklike" onClick={onLeave}>Quitter (le chrono continue)</button>
+        <button className="linklike" onClick={onLeave}>{q.secondsPerQuestion ? "Quitter (le chrono continue)" : "Quitter"}</button>
       </div>
 
       {remaining !== null && (
